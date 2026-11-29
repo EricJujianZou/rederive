@@ -18,8 +18,21 @@ repo = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")
 C_HEADER_EXT = {".h", ".hh", ".hpp", ".hxx"}
 C_SOURCE_EXT = [".c", ".cc", ".cpp", ".cxx"]
 C_EXT = C_HEADER_EXT | set(C_SOURCE_EXT)
-SOURCE_EXT = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".go", ".rs"} | C_EXT
-JS_EXT = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]
+SOURCE_EXT = {".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".ts", ".tsx", ".py", ".go", ".rs"} | C_EXT
+JS_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
+# TypeScript ESM projects import relative modules with emitted runtime extensions (.js -> .ts/.tsx).
+JS_RUNTIME_EXT = {
+    ".d.ts": (".ts", ".tsx"),
+    ".d.mts": (".mts",),
+    ".d.cts": (".cts",),
+    ".js": (".ts", ".tsx", ".js", ".jsx"),
+    ".jsx": (".tsx", ".jsx", ".ts", ".js"),
+    ".mjs": (".mts", ".mjs", ".ts"),
+    ".cjs": (".cts", ".cjs", ".ts"),
+}
+EXPORT_CONDITIONS = ("source", "development", "import", "module", "node", "default", "require", "types")
+JSONC_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
+JSONC_COMMA = re.compile(r'"(?:\\.|[^"\\])*"|(,(?=\s*[}\]]))', re.S)
 NOISE = re.compile(
     r"(^|/)(node_modules|vendor|dist|build|\.next|target|third_party|__pycache__|\.venv|venv)/"
     r"|\.min\.js$|\.d\.ts$"
@@ -83,14 +96,166 @@ if "go.mod" in fileset:
     go_module = m.group(1) if m else ""
 
 
-def resolve_js(src, spec):
-    if not spec.startswith("."):
+def norm_repo_path(base, rel):
+    joined = os.path.normpath(os.path.join(base, rel.lstrip("/")) if base else rel.lstrip("/"))
+    return "" if joined == "." else joined
+
+
+def read_jsonc(path):
+    raw = read(path)
+    if not raw:
         return None
-    base = os.path.normpath(os.path.join(os.path.dirname(src), spec))
-    candidates = [base] + [base + e for e in JS_EXT] + [base + "/index" + e for e in JS_EXT]
-    for c in candidates:
-        if c in fileset:
-            return c
+    no_comments = JSONC_COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", raw)
+    stripped = JSONC_COMMA.sub(lambda m: "" if m.group(1) else m.group(0), no_comments)
+    try:
+        data = json.loads(stripped)
+        return data if isinstance(data, dict) else None
+    except ValueError:
+        return None
+
+
+def match_wild_map(spec, mapping):
+    if spec in mapping:
+        yield mapping[spec], ""
+    wilds = []
+    for pat in mapping:
+        if "*" in pat:
+            prefix, suffix = pat.split("*", 1)
+            wilds.append((-len(prefix), -len(suffix), prefix, suffix, mapping[pat]))
+    wilds.sort()
+    for _, _, prefix, suffix, val in wilds:
+        if spec.startswith(prefix) and spec.endswith(suffix) and len(spec) >= len(prefix) + len(suffix):
+            end = len(spec) - len(suffix) if suffix else len(spec)
+            yield val, spec[len(prefix) : end]
+
+
+def extract_export_targets(val):
+    if isinstance(val, str):
+        return [val]
+    if isinstance(val, list):
+        out = []
+        for item in val:
+            out.extend(extract_export_targets(item))
+        return out
+    if isinstance(val, dict):
+        out = []
+        for cond in EXPORT_CONDITIONS:
+            if cond in val:
+                out.extend(extract_export_targets(val[cond]))
+        for k, v in val.items():
+            if k not in EXPORT_CONDITIONS:
+                out.extend(extract_export_targets(v))
+        return out
+    return []
+
+
+def js_resolve_file(base):
+    if not base or base.startswith(".."):
+        return None
+    if base in fileset:
+        return base
+    for suffix, alts in JS_RUNTIME_EXT.items():
+        if base.endswith(suffix):
+            stem = base[: -len(suffix)]
+            for alt in alts:
+                if stem + alt in fileset:
+                    return stem + alt
+    for e in JS_EXT:
+        if base + e in fileset:
+            return base + e
+    for e in JS_EXT:
+        if base + "/index" + e in fileset:
+            return base + "/index" + e
+    return None
+
+
+def resolve_pkg_target(pkg_dir, target):
+    if not isinstance(target, str):
+        return None
+    hit = js_resolve_file(norm_repo_path(pkg_dir, target))
+    if hit:
+        return hit
+    clean = target.lstrip("./")
+    for prefix in ("dist/", "build/", "out/", "lib/"):
+        if clean.startswith(prefix):
+            tail = clean[len(prefix) :]
+            hit = js_resolve_file(norm_repo_path(pkg_dir, "src/" + tail)) or js_resolve_file(norm_repo_path(pkg_dir, tail))
+            if hit:
+                return hit
+    return None
+
+
+def resolve_pkg_entry(pkg_dir, pkg, sub):
+    exp = pkg.get("exports")
+    if exp is not None:
+        if isinstance(exp, str):
+            if not sub:
+                hit = resolve_pkg_target(pkg_dir, exp)
+                if hit:
+                    return hit
+        elif isinstance(exp, dict):
+            key = "." if not sub else "./" + sub
+            if any(isinstance(k, str) and k.startswith(".") for k in exp):
+                for val, star in match_wild_map(key, exp):
+                    for t in extract_export_targets(val):
+                        hit = resolve_pkg_target(pkg_dir, t.replace("*", star))
+                        if hit:
+                            return hit
+            elif not sub:
+                for t in extract_export_targets(exp):
+                    hit = resolve_pkg_target(pkg_dir, t)
+                    if hit:
+                        return hit
+    if not sub:
+        for field in ("source", "module", "main", "types"):
+            hit = resolve_pkg_target(pkg_dir, pkg.get(field))
+            if hit:
+                return hit
+        return js_resolve_file(norm_repo_path(pkg_dir, "src/index")) or js_resolve_file(norm_repo_path(pkg_dir, "index"))
+    return js_resolve_file(norm_repo_path(pkg_dir, sub)) or js_resolve_file(norm_repo_path(pkg_dir, "src/" + sub))
+
+
+def resolve_js(src, spec):
+    if spec.startswith("."):
+        return js_resolve_file(norm_repo_path(os.path.dirname(src), spec))
+    if spec.startswith("#"):
+        d = os.path.dirname(src)
+        while True:
+            if d in pkg_imports:
+                for val, star in match_wild_map(spec, pkg_imports[d]):
+                    for t in extract_export_targets(val):
+                        if t.startswith("."):
+                            hit = resolve_pkg_target(d, t.replace("*", star))
+                            if hit:
+                                return hit
+                break
+            if not d:
+                break
+            d = os.path.dirname(d)
+        return None
+    d = os.path.dirname(src)
+    while True:
+        if d in tsconfig_by_dir:
+            base_dir, paths_map = load_tsconfig(tsconfig_by_dir[d])
+            for targets, star in match_wild_map(spec, paths_map):
+                for t in targets:
+                    hit = js_resolve_file(t.replace("*", star))
+                    if hit:
+                        return hit
+            if base_dir is not None:
+                hit = js_resolve_file(norm_repo_path(base_dir, spec))
+                if hit:
+                    return hit
+            break
+        if not d:
+            break
+        d = os.path.dirname(d)
+    parts = spec.split("/")
+    pkg_name = "/".join(parts[:2]) if spec.startswith("@") and len(parts) >= 2 else parts[0]
+    if pkg_name in js_packages:
+        pkg_dir, pkg = js_packages[pkg_name]
+        sub = spec[len(pkg_name) + 1 :] if len(spec) > len(pkg_name) else ""
+        return resolve_pkg_entry(pkg_dir, pkg, sub)
     return None
 
 
@@ -279,6 +444,81 @@ def go_pkg_files(pkg_dir):
 
 edges = defaultdict(set)
 external = Counter()
+# TS/JS configs and workspace packages, indexed before scanning sources.
+tsconfig_cache = {}
+tsconfig_by_dir = {}
+js_packages = {}
+pkg_imports = {}
+for f in files:
+    base = os.path.basename(f)
+    d = os.path.dirname(f)
+    if base == "tsconfig.json" or (base == "jsconfig.json" and d not in tsconfig_by_dir):
+        tsconfig_by_dir[d] = f
+    elif base == "package.json" and not TEST.search(f):
+        pkg = read_jsonc(f)
+        if pkg:
+            if isinstance(pkg.get("imports"), dict):
+                pkg_imports[d] = pkg["imports"]
+            name = pkg.get("name")
+            if isinstance(name, str) and name and name not in js_packages:
+                js_packages[name] = (d, pkg)
+
+
+def load_tsconfig(cfg_path, seen=frozenset()):
+    if cfg_path in tsconfig_cache:
+        return tsconfig_cache[cfg_path]
+    if cfg_path in seen or cfg_path not in fileset:
+        return None, {}
+    data = read_jsonc(cfg_path)
+    if not data:
+        tsconfig_cache[cfg_path] = (None, {})
+        return tsconfig_cache[cfg_path]
+    cfg_dir = os.path.dirname(cfg_path)
+    next_seen = seen | {cfg_path}
+    base_dir = None
+    paths_map = {}
+    extends = data.get("extends")
+    if isinstance(extends, str):
+        extends = [extends]
+    if isinstance(extends, list):
+        for ext_spec in extends:
+            if not isinstance(ext_spec, str):
+                continue
+            ext_norm = norm_repo_path(cfg_dir, ext_spec.replace("${configDir}", cfg_dir or "."))
+            ext_path = ext_norm if ext_norm in fileset else (ext_norm + ".json" if ext_norm + ".json" in fileset else None)
+            if ext_path:
+                p_base, p_paths = load_tsconfig(ext_path, next_seen)
+                if p_base is not None:
+                    base_dir = p_base
+                paths_map.update(p_paths)
+    opts = data.get("compilerOptions")
+    if isinstance(opts, dict):
+        raw_base = opts.get("baseUrl")
+        if isinstance(raw_base, str):
+            base_dir = norm_repo_path(cfg_dir, raw_base.replace("${configDir}", cfg_dir or "."))
+        raw_paths = opts.get("paths")
+        if isinstance(raw_paths, dict):
+            anchor = base_dir if isinstance(raw_base, str) else cfg_dir
+            anchors = [anchor]
+            if not isinstance(raw_base, str) and base_dir is not None and base_dir != cfg_dir:
+                anchors.append(base_dir)
+            for pat, targets in raw_paths.items():
+                if not isinstance(pat, str) or not isinstance(targets, list):
+                    continue
+                resolved = []
+                for t in targets:
+                    if isinstance(t, str):
+                        t_sub = t.replace("${configDir}", cfg_dir or ".")
+                        for a in anchors:
+                            cand = norm_repo_path(a, t_sub)
+                            if cand not in resolved:
+                                resolved.append(cand)
+                if resolved:
+                    paths_map[pat] = resolved
+    tsconfig_cache[cfg_path] = (base_dir, paths_map)
+    return tsconfig_cache[cfg_path]
+
+
 # Each Cargo package's source folder (src/, or the package folder when it has none), by crate
 # name, so workspaces resolve crate:: and each other.
 crate_by_name = {}
