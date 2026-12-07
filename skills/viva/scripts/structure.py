@@ -40,6 +40,7 @@ C_NOISE = re.compile(r"(^|/)deps/.*\.(c|h|cc|cpp|cxx|hpp|hh|hxx)$")
 ENTRY_NAMES = re.compile(
     r"(^|/)(main|index|app|server|cli|__main__|manage|wsgi|asgi|handler|lambda_function|background|content|popup|worker"
     r"|Program|Application|AppDelegate)\.[a-z]+$"
+    r"|(^|/)(app|pages)/(page|layout|index|_app)\.[jt]sx?$"
 )
 
 JS_IMPORT = re.compile(
@@ -673,7 +674,7 @@ for src in sorted(central):
         shown += 1
 
 print()
-print("## When the central files first appeared (the commit that added each path)")
+print("## History of the central files (the commit that added each path, and how often it changed since)")
 budget = time.time() + 30
 shown = 0
 for f in sorted(central, key=lambda f: (-indegree[f], f)):
@@ -681,13 +682,14 @@ for f in sorted(central, key=lambda f: (-indegree[f], f)):
         break
     try:
         out = subprocess.run(
-            ["git", "-c", "core.fsmonitor=false", "-C", repo, "log", "--diff-filter=A", "--format=%h %ad %s", "--date=short", "--", f],
+            ["git", "-c", "core.fsmonitor=false", "-C", repo, "log", "--format=%h %ad %s", "--date=short", "--", f],
             capture_output=True, text=True, timeout=10,
         ).stdout.strip().splitlines()
     except (OSError, subprocess.SubprocessError):
         break
     if out:
-        print(f"{f}: {out[-1][:110]}")
+        later = f" | changed in {len(out) - 1} later commits, last {out[0][:60]}" if len(out) > 1 else ""
+        print(f"{f}: added {out[-1][:90]}{later}")
         shown += 1
 if not shown:
     print("no git history for these files")

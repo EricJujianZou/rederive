@@ -26,7 +26,7 @@ Interviewers move up these steps on any decision that interests them. Most candi
 | Weakness | "What is the worst part of this?" "What would you do differently?" | Honesty and judgment |
 | Ownership | "Which part did you write?" "How did you verify it?" "What was the hardest bug?" | Was it really you, and how you work |
 
-For each decision pick three to six questions, with at least one from Stress or Counterfactual. Match the stress to the decision: concurrency for shared state, volume for data, outage for outside calls, hostile input for trust boundaries, cost for anything billed per request.
+For each decision pick two to four questions, with at least one from Stress or Counterfactual. Match the stress to the decision: concurrency for shared state, volume for data, outage for outside calls, hostile input for trust boundaries, cost for anything billed per request.
 
 Turning a decision into questions, with a FastAPI service that stores embeddings in Postgres with pgvector:
 
@@ -66,7 +66,7 @@ In the mock interview, choose the follow-up from what the user actually said, no
 
 ## 4. Whole-project questions
 
-Nearly always asked. Each needs a prepared answer in the brief.
+Nearly always asked. Put the ones that apply to this project in the brief, each with a prepared answer. The first one carries the two-minute version of the opening.
 
 - "Tell me about this project." (30 seconds and 2 minutes, both)
 - "What was the hardest technical problem, and how did you solve it?" Find candidates in the history: reverts, rewrites, the files changed most often.

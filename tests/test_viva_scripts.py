@@ -237,8 +237,10 @@ class StructureHostileRepo(Repo):
         self.assertNotIn("leak.py", run("signals.py", self.root))
 
     def test_first_appearance_of_central_files(self):
-        out = part(run("structure.py", self.root), "When the central files first appeared")
-        self.assertRegex(out, r"src/b\.h: [0-9a-f]{7,} \d{4}-\d\d-\d\d first")
+        write(self.root, {"src/b.h": "int x;\nint y;\n"})
+        commit(self.root, "second")
+        out = part(run("structure.py", self.root), "History of the central files")
+        self.assertRegex(out, r"src/b\.h: added [0-9a-f]{7,} \d{4}-\d\d-\d\d first \| changed in 1 later commits, last [0-9a-f]{7,} \S+ second")
 
     def test_folder_without_git(self):
         with tempfile.TemporaryDirectory() as d:
@@ -257,12 +259,14 @@ class Signals(Repo):
         "pyproject.toml": """
             [project]
             name = "demo"
-            dependencies = ["fastapi>=0.110", "sqlalchemy", "langchain-openai", "chromadb"]
+            dependencies = ["fastapi>=0.110", "sqlalchemy", "langchain-openai", "chromadb", "pypdf"]
 
             [tool.ruff]
             line-length = 100
         """,
-        "frontend/package.json": '{"dependencies": {"next": "15", "zod": "3"}, "devDependencies": {"vitest": "2"}}',
+        "frontend/package.json": '{"dependencies": {"next": "15", "zod": "3", "swr": "2"}, "devDependencies": {"vitest": "2"}}',
+        "frontend/app/page.tsx": 'import Link from "next/link";\nimport { z } from "zod";\nconst x: any = useState<any>(null);\n',
+        "frontend/app/api/items/route.ts": "export async function GET() {}\n",
         "frontend/package-lock.json": "{}",
         "app/main.py": """
             from fastapi import FastAPI
@@ -279,14 +283,15 @@ class Signals(Repo):
                 return db.execute(f"SELECT * FROM items WHERE name = '{q}'")
 
             @app.post("/ask")
-            def ask():
+            def ask(user=Depends(current_user)):
                 try:
                     return llm(temperature=0.2, chunk_size=800)
                 except Exception:
                     pass
         """,
         "app/models.py": "class Item(Base):\n    __tablename__ = 'items'\n",
-        ".env": "DATABASE_URL=postgres://u:p@db/x\n",
+        ".env": "DATABASE_URL=postgres://u:p@db/x\nJWT_SECRET=not-a-real-secret\n",
+        "app/config.py": 'jwt_secret: str = "change-me-please"\n',
         ".env.example": "DATABASE_URL=\n",
         "Dockerfile": "FROM python:3.12\n",
         "docker-compose.yml": "services:\n  api:\n    build: .\n  db:\n    image: postgres:16\n",
@@ -304,6 +309,13 @@ class Signals(Repo):
         self.assertIn("AI and LLM: langchain-openai", stack)
         self.assertIn("vector search: chromadb", stack)
         self.assertIn("testing: vitest", stack)
+        self.assertIn("other dependencies: pypdf", stack)
+
+    def test_unused_dependencies_and_routes(self):
+        self.assertIn("declared in a manifest but no import found: chromadb, langchain-openai, sqlalchemy, swr", self.out)
+        self.assertIn("  GET /items at app/main.py:9 - no auth dependency in its signature", self.out)
+        self.assertRegex(self.out, r"  POST /ask at app/main\.py:15\n")
+        self.assertIn("  GET frontend/app/api/items at frontend/app/api/items/route.ts:1", self.out)
 
     def test_run_and_ship(self):
         ship = part(self.out, "How it runs and ships")
@@ -319,7 +331,12 @@ class Signals(Repo):
         flags = part(self.out, "Things an interviewer would ask about")
         self.assertIn("env files committed to the repo: .env", flags)
         self.assertIn("possible secret in a tracked file: API key (sk-...) at app/main.py:5", flags)
-        self.assertNotIn("abcdefghijklmnop", self.out)
+        self.assertIn("value set for JWT_SECRET at .env:2", flags)
+        self.assertIn("user name and password inside a connection URL at .env:1", flags)
+        self.assertIn("password or secret assigned a literal at app/config.py:1", flags)
+        self.assertIn("type checks switched off: 2 in 1 files, e.g. frontend/app/page.tsx:3", flags)
+        for value in ("abcdefghijklmnop", "not-a-real-secret", "change-me-please"):
+            self.assertNotIn(value, self.out)
         self.assertNotIn("tests/test_fake.py", flags)  # a key in a test file is a fixture
         self.assertIn("CORS open to every origin: 1 in 1 files, e.g. app/main.py:4", flags)
         self.assertIn("SQL built by string formatting: 2 in 1 files, e.g. app/main.py:12", flags)
@@ -336,7 +353,7 @@ class Signals(Repo):
         self.assertIn("temperature=0.2: app/main.py:18", models)
         self.assertIn("chunk_size=800: app/main.py:18", models)
         self.assertIn("top_k=5: app/main.py:7", models)
-        self.assertIn("HTTP route handlers found: 2", self.out)
+        self.assertIn("HTTP route handlers found: 3", self.out)
         self.assertIn("tables or models found: 1", self.out)
 
 
@@ -352,6 +369,9 @@ class Scan(Repo):
         out = run("scan.sh", self.root)
         self.assertIn("commits: 3 |", out)
         self.assertIn("commits that carry an AI assistant mark in the message: 1 of 3", out)
+        without = out.split("commits without the mark")[1].split("days with commits")[0]
+        self.assertIn("Revert the util change", without)
+        self.assertNotIn("Replace the file store", without)
         design = part(out, "Commits whose message names a design change")
         self.assertIn("Replace the file store with a queue", design)
         self.assertNotIn("Revert the util change", design)

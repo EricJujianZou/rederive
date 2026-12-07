@@ -73,9 +73,9 @@ FLAGS = [
     ("SQL built by string formatting", re.compile(r"""(execute|query|raw)\w*\(\s*f["']|["'](SELECT|INSERT|UPDATE|DELETE)\b[^"'\n]*["']\s*(\+|%\s*\(|\.format\()|(SELECT|INSERT|UPDATE|DELETE)\b[^`\n]*\$\{|\bf["'](SELECT|INSERT|UPDATE|DELETE)\b[^"'\n]*\{""", re.I), CODE_EXT),
     ("raw HTML injected into the page", re.compile(r"dangerouslySetInnerHTML|\bv-html=|\{@html\s|\.innerHTML\s*="), CODE_EXT),
     ("errors caught and dropped", re.compile(r"except\s*(Exception)?\s*:\s*(pass|\.\.\.)\s*$|except\s*(Exception)?\s*:\s*\n\s*(pass|\.\.\.)\s*$|catch\s*(\(\s*\w*\s*\))?\s*\{\s*\}", re.M), CODE_EXT),
-    ("type checks switched off", re.compile(r"@ts-ignore|@ts-nocheck|#\s*type:\s*ignore|:\s*any\b|\bas any\b"), {".ts", ".tsx", ".py"}),
+    ("type checks switched off", re.compile(r"@ts-ignore|@ts-nocheck|#\s*type:\s*ignore|:\s*any\b|\bas any\b|<any>"), {".ts", ".tsx", ".py"}),
     ("pickle or unsafe YAML load", re.compile(r"pickle\.loads?\(|yaml\.load\((?![^)]*Loader\s*=\s*yaml\.SafeLoader)"), {".py"}),
-    ("hard-coded local or private address", re.compile(r"""["'](https?|wss?|postgres(ql)?|mongodb|redis)://(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.)"""), CODE_EXT),
+    ("hard-coded local or private address", re.compile(r"""["'](https?|wss?|postgres(ql)?|mongodb|redis)://([^/\s@"']+@)?(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.)"""), CODE_EXT),
     ("TODO, FIXME or HACK left in code", re.compile(r"\b(TODO|FIXME|HACK|XXX)\b"), CODE_EXT),
 ]
 SECRETS = [
@@ -86,8 +86,32 @@ SECRETS = [
     ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("JWT or Supabase service key in source", re.compile(r"""["']eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}["']""")),
-    ("password or secret assigned a literal", re.compile(r"""(?i)\b(password|passwd|secret|api_?key|token)\b\s*[:=]\s*["'][^"'\s$<{]{8,}["']""")),
+    ("password or secret assigned a literal", re.compile(r"""(?i)\b\w*(password|passwd|secret|api_?key|token)\w*["']?\s*(?::\s*[A-Za-z][\w\[\], |]*)?\s*[:=]\s*["'][^"'\s$<{]{8,}["']""")),
+    ("user name and password inside a connection URL", re.compile(r"""\b[a-z][a-z0-9+]*://[^/\s:@"'${<]+:[^/\s@"'${<]+@""")),
 ]
+ENV_SECRET = re.compile(r"(?im)^\s*(?:export\s+)?(\w*(?:SECRET|PASSWORD|PASSWD|TOKEN|KEY)\w*)\s*=\s*[\"']?[^\s\"'#]{6,}")
+PY_ROUTE = re.compile(
+    r"""^@(\w+)\.(get|post|put|patch|delete)\(\s*["']([^"']*)["']([^\n]*)\n(?:@[^\n]*\n)*\s*(?:async\s+)?def\s+\w+\s*\((.*?)\)\s*(?:->[^:\n]+)?:""",
+    re.M | re.S,
+)
+JS_ROUTE = re.compile(r"""\b(?:app|router|server|api)\.(get|post|put|patch|delete)\(\s*["'`](/[^"'`]*)["'`]""")
+NEXT_ROUTE = re.compile(r"^export\s+(?:async\s+)?(?:function|const)\s+(GET|POST|PUT|PATCH|DELETE)\b", re.M)
+AUTH_WORD = re.compile(r"(?i)auth|user|token|login|session|permission|principal|verify|require|guard|api_?key")
+# Import name where it differs from the package name, and packages that are used without an import.
+IMPORT_NAME = {
+    "python-jose": "jose", "pyjwt": "jwt", "python-multipart": "multipart", "scikit-learn": "sklearn", "pillow": "PIL",
+    "pyyaml": "yaml", "beautifulsoup4": "bs4", "opencv-python": "cv2", "faiss-cpu": "faiss", "faiss-gpu": "faiss",
+    "psycopg2-binary": "psycopg2", "llama-index": "llama_index", "google-generativeai": "google", "pinecone-client": "pinecone",
+    "sentry-sdk": "sentry_sdk", "huggingface-hub": "huggingface_hub", "prometheus-client": "prometheus_client",
+}
+NOT_IMPORTED = re.compile(
+    r"^(typescript|mypy|pyright|tox|nox|uvicorn|gunicorn|hypercorn|psycopg|psycopg2|psycopg2-binary|asyncpg|pymysql|mysqlclient"
+    r"|pg|mysql2|better-sqlite3|prisma|alembic|tailwindcss|postcss|autoprefixer|eslint.*|prettier|vite|webpack|turbo|pytest.*"
+    r"|jest|vitest|mocha|cypress|playwright|@playwright/test|@testing-library/.*|@types/.*|react-dom|python-multipart|pgvector)$"
+)
+IMPORTED = re.compile(
+    r"""(?:from\s+|import\s+|require\(\s*|import\(\s*)["']([^"'./][^"']*)["']|^\s*(?:from|import)\s+([A-Za-z_][\w.]*)""", re.M
+)
 MODEL_NAME = re.compile(r"""["'`]((?:gpt-[\w.-]+|o[134]-[\w.-]+|claude-[\w.-]+|gemini-[\w.-]+|text-embedding-[\w.-]+|mistral-[\w.-]+|llama[\w.:-]+|command-r[\w.-]*|deepseek-[\w.-]+|all-MiniLM[\w.-]+|bge-[\w.-]+|jais[\w.-]*))["'`]""")
 LLM_KNOB = re.compile(r"\b(temperature|max_tokens|top_p|chunk_size|chunk_overlap|top_k|similarity_top_k)\b[\"']?\s*(?::\s*[A-Za-z]\w*\s*)?[=:]\s*([\d.]+)", re.I)
 
@@ -220,6 +244,9 @@ for name in sorted(deps):
 for role in ROLES:
     if by_role[role]:
         print(f"{role}: {', '.join(by_role[role][:12])}")
+other = [n for n in sorted(deps) if not role_of(n)]
+if other:
+    print(f"other dependencies: {', '.join(other[:25])}{' ...' if len(other) > 25 else ''}")
 manifests = sorted({m for ms in deps.values() for m in ms})
 print(f"manifests read: {', '.join(manifests[:10]) or 'none found'} | dependencies listed: {len(deps)}")
 langs = Counter(os.path.splitext(f)[1] for f in code if not TEST.search(f))
@@ -296,6 +323,8 @@ if big_data:
     print(f"database or key files committed to the repo: {', '.join(big_data[:6])}")
 
 flag_hits = defaultdict(list)
+imported = set()
+route_lines = []
 secret_hits = []
 model_hits = defaultdict(list)
 knob_hits = defaultdict(list)
@@ -318,13 +347,31 @@ for f in files:
     def where(match):
         return f"{f}:{text.count(chr(10), 0, match.start()) + 1}"
 
-    if not is_doc:
+    if not is_doc and not is_test:
         for label, rx in SECRETS:
             if example and label.startswith("password"):
                 continue
-            m = rx.search(text)
-            if m and not is_test:
+            for m in list(rx.finditer(text))[:3]:
                 secret_hits.append(f"{label} at {where(m)}")
+        if base.startswith(".env") and not example:
+            for m in list(ENV_SECRET.finditer(text))[:6]:
+                secret_hits.append(f"value set for {m.group(1)} at {where(m)}")
+    if ext in CODE_EXT:
+        for m in IMPORTED.finditer(text):
+            name = m.group(1) or m.group(2)
+            imported.add(name.split("/")[0] if not name.startswith("@") else "/".join(name.split("/")[:2]))
+            imported.add(name.split(".")[0])
+    if ext == ".py" and not is_test:
+        for m in PY_ROUTE.finditer(text):
+            deps_seen = re.findall(r"Depends\(\s*([\w.]+)", m.group(4) + m.group(5))
+            auth = any(AUTH_WORD.search(d) for d in deps_seen)
+            route_lines.append(f"{m.group(2).upper()} {m.group(3) or '/'} at {where(m)}{'' if auth else ' - no auth dependency in its signature'}")
+    elif ext in (".js", ".ts", ".mjs", ".cjs") and not is_test:
+        for m in JS_ROUTE.finditer(text):
+            route_lines.append(f"{m.group(1).upper()} {m.group(2)} at {where(m)}")
+        if re.search(r"(^|/)route\.[jt]s$", f):
+            for m in NEXT_ROUTE.finditer(text):
+                route_lines.append(f"{m.group(1)} {os.path.dirname(f)} at {where(m)}")
     if is_test or is_doc or example:
         continue
     for label, rx, exts in FLAGS:
@@ -339,7 +386,7 @@ for f in files:
         for m in LLM_KNOB.finditer(text):
             knob_hits[f"{m.group(1)}={m.group(2)}"].append(where(m))
 
-for line in secret_hits[:12]:
+for line in list(dict.fromkeys(secret_hits))[:15]:
     print(f"possible secret in a tracked file: {line}")
 for label, _, _ in FLAGS:
     hits = flag_hits.get(label)
@@ -347,6 +394,17 @@ for label, _, _ in FLAGS:
         total = sum(n for n, _ in hits)
         spots = ", ".join(loc for _, loc in sorted(hits, key=lambda h: -h[0])[:4])
         print(f"{label}: {total} in {len(hits)} files, e.g. {spots}")
+
+
+def is_imported(dep):
+    key = dep.lower()
+    names = {dep, key, key.replace("-", "_"), key.replace("-", ""), IMPORT_NAME.get(key, key)}
+    return bool(names & imported) or any(i.lower().startswith(key.replace("-", "_")) for i in imported)
+
+
+unused = [d for d in sorted(deps) if role_of(d) and not NOT_IMPORTED.match(d.lower()) and not is_imported(d)]
+if unused and imported:
+    print(f"declared in a manifest but no import found: {', '.join(unused[:12])} (do not claim to use these without checking)")
 
 absent = []
 if non_test and not tests:
@@ -380,7 +438,7 @@ section("Numbers to know by heart")
 total_lines = 0
 for f in non_test[:4000]:
     total_lines += read(f, 2_000_000).count("\n")
-print(f"source files: {len(non_test)} | lines of source (tests left out): {total_lines} | test files: {len(tests)} | dependencies: {len(deps)}")
+print(f"source files, tests left out: {len(non_test)} | lines in them: {total_lines} | test files: {len(tests)} | dependencies: {len(deps)}")
 routes = 0
 tables = 0
 for f in non_test[:4000]:
@@ -394,4 +452,8 @@ for f in find(r"schema\.prisma$", 3):
     tables += len(re.findall(r"^model\s+\w+\s*\{", read(f), re.M))
 pages = len(find(r"(^|/)(app|pages)/.*(page|route)\.(tsx?|jsx?)$", 10_000))
 print(f"HTTP route handlers found: {routes} | page or route files (Next.js style): {pages} | tables or models found: {tables}")
+if route_lines:
+    print("routes (first 40). 'no auth dependency' is a lead: check the router and middleware before you rely on it:")
+    for line in route_lines[:40]:
+        print(f"  {line}")
 print("ask the owner for what the code cannot show: users, request volume, latency, cost per month, team size, time to build")

@@ -115,6 +115,8 @@ To install it by hand, copy `skills/viva` into your agent's skills folder. It ne
 
 State lives in `.viva/` inside the repo and is kept out of your commits. Set `VIVA_HOME` to keep it somewhere else. A repo that arrives with its own `.viva/` folder is not trusted, and that folder is ignored.
 
+A sample of the brief it writes, from a small test project: [docs/viva-sample-brief.md](docs/viva-sample-brief.md).
+
 The scripts have tests:
 
 ```

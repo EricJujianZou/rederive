@@ -26,7 +26,7 @@ fi
 
 # Lockfiles, build output and vendored code drown out the real changes.
 noise='(^|/)(node_modules|vendor|dist|build|\.next|target|third_party)/|(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|uv\.lock|go\.sum|\.min\.(js|css)|\.map|\.snap|\.svg|\.png|\.jpg|\.lock)$'
-design='introduc|refactor|rewrit|replac|migrat|switch(ed)? (to|from)|redesign|architect|instead of|move (to|from)|extract|split|remove|drop|deprecat|perf|cache|async|concurren|schema|protocol|v[0-9]+\.0'
+design='introduc|refactor|rewrit|replac|migrat|switch(ed)? (to|from)|redesign|architect|instead of|mov(e|ed|es|ing) .*(to|into|from|out of)|extract|split|remove|drop|deprecat|perf|cache|async|concurren|background|queue|worker|auth|login|tenant|transaction|schema|protocol|v[0-9]+\.0'
 ai_mark='co-authored-by:.*(claude|copilot|cursor|codex|gemini|devin|aider|windsurf|openai|anthropic)|generated (with|by) .*(claude|copilot|cursor|codex|gemini|chatgpt|gpt)'
 
 total=$(g rev-list --count HEAD)
@@ -44,6 +44,11 @@ echo "## Who wrote it (interviewers ask what you did yourself)"
 g shortlog -sn HEAD | head -5
 ai=$(g log -i -E --grep="$ai_mark" --format='%h' | wc -l | tr -d ' ')
 echo "commits that carry an AI assistant mark in the message: $ai of $total"
+if [ "$ai" -gt 0 ] && [ "$ai" -lt "$total" ]; then
+  # Which commits is the useful part: the unmarked ones are the likeliest to be hand-written.
+  echo "commits without the mark (newest 15):"
+  g log --no-merges -i -E --invert-grep --grep="$ai_mark" --format='  %h %ad %an: %s' --date=short | head -15
+fi
 echo "days with commits: $(g log --format='%ad' --date=short | sort -u | wc -l | tr -d ' ')"
 
 # Files touched per commit, ignoring generated files and tests. Counting files needs only the
