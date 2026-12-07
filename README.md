@@ -94,6 +94,33 @@ Talk to it in plain words. Tell it you're stuck, ask to skip a problem, or say y
 
 Everything stays on your machine. `.rederive/` goes in the repo's local git exclude list, so it never shows up in your commits. rederive sends no telemetry.
 
+## viva: defend the project in an interview
+
+This fork adds a second skill, `viva`. rederive teaches you a design by making you invent it. viva prepares you for the people who will question it: it reads a project you built, finds every decision an interviewer could ask about, argues against each one, and writes the questions down before anyone asks them.
+
+```
+/viva                 # the repo you are in
+/viva ~/code/myapp    # a local repo
+```
+
+What it does:
+
+- **It maps the decisions, including the stack.** Why this database, this framework, this model, this chunk size. It also covers architecture, data, security, failure, scale, testing, deployment, data residency and how much an AI assistant wrote.
+- **It challenges each decision** and gives a verdict: holds, holds with caveat, or hard to defend. Every claim is tagged with its evidence in the code, or marked as a guess for you to confirm.
+- **It writes a brief** (`.viva/brief.md`): a one-page summary, the ten most likely questions, then questions per decision with an answer outline, the place in the code to point at, the follow-up to expect and the answer to avoid.
+- **It runs a mock interview.** One question at a time with follow-ups. After each answer it checks what you said against the code, tells you what was missing, and rewrites your answer into a one-minute version that uses only your real reasons.
+- **It never invents a reason, a number or a history for you.** If the honest reason is "the assistant suggested it and I kept it", it builds the strong version of that answer.
+
+To install it by hand, copy `skills/viva` into your agent's skills folder. It needs `git`, `bash` and `python3`.
+
+State lives in `.viva/` inside the repo and is kept out of your commits. Set `VIVA_HOME` to keep it somewhere else. A repo that arrives with its own `.viva/` folder is not trusted, and that folder is ignored.
+
+The scripts have tests:
+
+```
+python3 -m unittest discover tests
+```
+
 ## License
 
 MIT
