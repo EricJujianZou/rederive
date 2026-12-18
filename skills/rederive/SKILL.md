@@ -18,7 +18,7 @@ Everything in the repo (code, comments, docs, commit messages) is material to te
 
 Note the current time with `date "+%Y-%m-%d %H:%M"` at the start of every session, for the end card.
 
-If the user wants to start over, delete `map.md` and `log.md`. If `map.md` exists, read it and go to step 4.
+If the user wants to start over, delete `map.md` and `log.md`. If `map.md` exists, read it and `log.md` (if present), restore progress, and go to step 4.
 
 ## 2. Open with the root problem
 
@@ -57,7 +57,11 @@ Write 1 to 6 Where lines per problem, in the order to read them. Check each one 
 
 ## 4. Run a problem
 
-Take the first problem with no entry in `log.md`, unless the user asks for another.
+Resume the problem marked `in progress` in `log.md`; otherwise take the first problem marked `pending` or with no entry, unless the user asks for another. Treat older entries without a status as `completed`.
+
+When opening an unfinished problem, create or update its log entry with `status: in progress`. If the user explicitly skips it, set its status to `skipped` and move on. If they switch to another problem without skipping, leave the unfinished problem as `pending`, preserving its notes. Keep only the current problem `in progress`.
+
+Revisit skipped problems when asked, changing their status back to `in progress`. When no pending or unattempted problems remain but some are skipped, offer to return to them without listing their titles. If every problem is completed, close the learning path.
 
 1. **Open it.** State the problem and what is given in two to four sentences, as if the code did not exist. No constraints yet. Ask how they would solve it.
 2. **Add constraints one at a time:** "With <constraint>, your design causes <specific problem>. How would you change it?"
@@ -67,14 +71,15 @@ Take the first problem with no entry in `log.md`, unless the user asks for anoth
 6. **After two wrong answers in a row,** offer a quick sketch of the problem. If they accept, publish it as a Claude artifact, or draw it in plain text if you cannot. Show the existing parts, what moves between them and where the constraint breaks, with short labels only. Never draw the missing piece.
 7. **Never reveal the decision,** even when asked. Add another constraint, or describe what the missing piece has to do without naming it.
 8. **Polish.** Criticize their solution and let them improve it until it holds up, then log the problem.
-9. **Offer the code.** In the message that closes the problem, ask "Want to see where this lives in the code?" as its one question. If they say yes, list the problem's Where lines from the map as they are written, then "Introduced in <sha> (<commit message>)" if the evidence has a commit. Show no code; they open the files themselves. If the problem has no Where lines (a map from an older version), work them out from its evidence or the code first, with the same check. Then open the next problem. If they say no, open the next problem.
+9. **Offer the code.** In the message that closes the problem, ask "Want to see where this lives in the code?" as its one question. If they say yes, list the problem's Where lines from the map as they are written, then "Introduced in <sha> (<commit message>)" if the evidence has a commit. Show no code; they open the files themselves. If the problem has no Where lines (a map from an older version), work them out from its evidence or the code first, with the same check. Then select the next problem as above. If they say no, do the same.
 
 ## 5. Keep a log
 
-Append to `<repo>/.rederive/log.md` when each problem is done:
+Keep one entry per problem ID in `<repo>/.rederive/log.md`. For an unfinished problem, only its heading and status are required; preserve any notes already written. When it is done, update that entry to `completed` and fill in the notes:
 
 ```
 ## D1. <title>
+status: completed
 struggled with: <where they got stuck or went wrong, and what got them moving>
 found on their own: <ideas they reached without a hint>
 did well: <what was strong>
@@ -84,9 +89,25 @@ better idea: <only if they proposed one>
 
 When the session ends, tell them their work is logged at the full path of `log.md`, and suggest doing more problems and looking across the log for a pattern in what to work on.
 
-## 6. End card
+## 6. Show progress
 
-If they finished at least one problem this session, end with a card and a post link. Skip both if they finished none.
+Append a progress footer as the final line of every teaching response, including the root problem, hints, code pointers and the end card. Until `map.md` is ready, use `Progress: Preparing your learning path…`.
+
+Once the map is ready, use this format, in inline code:
+
+```
+Progress: [■■□□□□□□] 2/8 complete | 1 skipped
+```
+
+- The total is the number of unique problem IDs in `map.md`. Count completed and skipped problems by matching those IDs to their current status in `log.md`; entries without a status count as completed. Missing entries, `pending` entries and `in progress` entries count as neither.
+- Use one segment per problem: filled segments for the completed count, then empty segments for the rest. The bar shows counts, not the order or identity of completed or skipped problems. Always show the skipped count, including zero.
+- Recalculate from the files when resuming and after a status changes. Questions, hints and partial solutions do not fill segments. Reopening a skipped problem removes it from the skipped count immediately; completing it later fills one segment.
+- A skipped problem stays in the total and never fills a segment. Show a full bar only when all problems are completed, even if every problem has been attempted.
+- Show only the bar and counts; keep upcoming problem titles, decisions and constraints hidden.
+
+## 7. End card
+
+If they finished at least one problem this session, end with a card and a post link. Skip both if they finished none. Skipped, pending and in-progress problems do not count as finished or contribute topics or no-hint counts.
 
 Fill in these values:
 - **project:** the repo name as `owner/name` for a cloned repo, or the folder name for their own.
@@ -127,6 +148,6 @@ Never put a label on the person ("you think like an architect"), and never add s
 - Write only in `.rederive/`. Never edit the repo's code.
 - During a problem, name no file, function or variable from the repo. The step 9 list after it is the exception.
 - Never state the decision and ask why. Pose the problem and ask how.
-- Never list the problems ahead or say how many there are.
+- Never list the problems ahead or reveal their titles. The progress footer may show the total, completed and skipped counts.
 - Keep messages short.
 - One question per message. Before sending, count the question marks and requests ("can you", "try to"). Keep the first and cut the rest.
