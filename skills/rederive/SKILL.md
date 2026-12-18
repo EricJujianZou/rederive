@@ -57,9 +57,11 @@ Write 1 to 6 Where lines per problem, in the order to read them. Check each one 
 
 ## 4. Run a problem
 
-Resume the problem marked `in progress` in `log.md`; otherwise take the first problem with no entry, unless the user asks for another. Treat older entries without a status as `completed`.
+Resume the problem marked `in progress` in `log.md`; otherwise take the first problem marked `pending` or with no entry, unless the user asks for another. Treat older entries without a status as `completed`.
 
-When opening an unfinished problem, create or update its log entry with `status: in progress`. If the user skips it or switches to another problem before finishing, set its status to `skipped` and move on. Revisit skipped problems when asked, changing their status back to `in progress`. When no unattempted problems remain but some are skipped, offer to return to them without listing their titles. If every problem is completed, close the learning path.
+When opening an unfinished problem, create or update its log entry with `status: in progress`. If the user explicitly skips it, set its status to `skipped` and move on. If they switch to another problem without skipping, leave the unfinished problem as `pending`, preserving its notes. Keep only the current problem `in progress`.
+
+Revisit skipped problems when asked, changing their status back to `in progress`. When no pending or unattempted problems remain but some are skipped, offer to return to them without listing their titles. If every problem is completed, close the learning path.
 
 1. **Open it.** State the problem and what is given in two to four sentences, as if the code did not exist. No constraints yet. Ask how they would solve it.
 2. **Add constraints one at a time:** "With <constraint>, your design causes <specific problem>. How would you change it?"
@@ -73,7 +75,7 @@ When opening an unfinished problem, create or update its log entry with `status:
 
 ## 5. Keep a log
 
-Keep one entry per problem ID in `<repo>/.rederive/log.md`. For an in-progress or skipped problem, only its heading and status are required; preserve any notes already written. When it is done, update that entry to `completed` and fill in the notes:
+Keep one entry per problem ID in `<repo>/.rederive/log.md`. For an unfinished problem, only its heading and status are required; preserve any notes already written. When it is done, update that entry to `completed` and fill in the notes:
 
 ```
 ## D1. <title>
@@ -97,15 +99,15 @@ Once the map is ready, use this format, in inline code:
 Progress: [■■□□□□□□] 2/8 complete | 1 skipped
 ```
 
-- The total is the number of unique problem IDs in `map.md`. Count completed and skipped problems by matching those IDs to their current status in `log.md`; entries without a status count as completed. Missing entries and `in progress` entries count as neither.
+- The total is the number of unique problem IDs in `map.md`. Count completed and skipped problems by matching those IDs to their current status in `log.md`; entries without a status count as completed. Missing entries, `pending` entries and `in progress` entries count as neither.
 - Use one segment per problem: filled segments for the completed count, then empty segments for the rest. The bar shows counts, not the order or identity of completed or skipped problems. Always show the skipped count, including zero.
-- Recalculate from the files when resuming and after a status changes. Questions, hints and partial solutions do not fill segments. Completing a previously skipped problem counts it once and removes it from the skipped count.
+- Recalculate from the files when resuming and after a status changes. Questions, hints and partial solutions do not fill segments. Reopening a skipped problem removes it from the skipped count immediately; completing it later fills one segment.
 - A skipped problem stays in the total and never fills a segment. Show a full bar only when all problems are completed, even if every problem has been attempted.
 - Show only the bar and counts; keep upcoming problem titles, decisions and constraints hidden.
 
 ## 7. End card
 
-If they finished at least one problem this session, end with a card and a post link. Skip both if they finished none. Skipped and in-progress problems do not count as finished or contribute topics or no-hint counts.
+If they finished at least one problem this session, end with a card and a post link. Skip both if they finished none. Skipped, pending and in-progress problems do not count as finished or contribute topics or no-hint counts.
 
 Fill in these values:
 - **project:** the repo name as `owner/name` for a cloned repo, or the folder name for their own.
