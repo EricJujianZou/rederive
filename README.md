@@ -88,6 +88,7 @@ Talk to it in plain words. Tell it you're stuck, ask to skip a problem, or say y
 - **It starts from why the project exists.** On your own repo it asks you why you built it. On someone else's repo it works out the original problem and asks how you would solve it.
 - **A background agent maps the repo while you answer.** It reads the code, the import links between files and the commits where the design changed. It doesn't trust commit messages, so repos built with AI in a few big commits work too.
 - **The map holds 5 to 10 problems** in the order the system would be built, each with its constraints and the real design. It lives in `.rederive/map.md`. Don't open it until you're done, because it has the answers.
+- **A progress footer shows how far you've come:** `Progress: [■■□□□□□□] 2/8 complete | 1 skipped`. Only completed problems fill the bar. Skipped problems are tracked separately and can be revisited; progress resumes from your log without revealing upcoming problem titles.
 - **When you're stuck,** it narrows the problem to a few approaches to choose from. After two wrong answers in a row it offers to sketch the problem for you.
 - **After each problem, it offers to show where the design lives in the code:** the files and functions to read, in order, and the commit that added them. No code is shown, so you read it yourself.
 - **It keeps notes on how you did** in `.rederive/log.md`: where you struggled and what you worked out alone. Read it at the end to see what to practice.
