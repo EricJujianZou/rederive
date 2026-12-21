@@ -4,7 +4,8 @@
 Usage: python3 -I structure.py <repo path>
 Prints entry points, the internal import graph (most imported files, files that import
 the most, edges among the central files) and the external packages used most.
-Covers JS/TS, Python, Go, Rust and C/C++. Output is capped so it fits in context.
+Covers JS/TS (with tsconfig and jsconfig path aliases), Python, Go, Rust and C/C++.
+Output is capped so it fits in context.
 """
 import json
 import os
@@ -46,6 +47,12 @@ RS_NAME = re.compile(r'^name\s*=\s*"([^"]+)"', re.M)
 # Comments, strings and char literals, blanked before counting braces.
 RS_NOISE = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])'", re.S)
 RS_ROOT_DIRS = ("bin", "benches", "examples", "tests")
+# tsconfig.json, jsconfig.json and the configs a project splits them into (tsconfig.app.json).
+TS_CONFIG = re.compile(r"^[tj]sconfig(\.[\w.-]+)?\.json$")
+# These configs allow comments and trailing commas. Strings are matched first and kept,
+# so "@/*" and "https://..." survive.
+JSONC_COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', re.S)
+JSONC_COMMA = re.compile(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])')
 C_INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
 C_MAIN = re.compile(r"\bint\s+main\s*\(")
 
@@ -83,15 +90,108 @@ if "go.mod" in fileset:
     go_module = m.group(1) if m else ""
 
 
-def resolve_js(src, spec):
-    if not spec.startswith("."):
-        return None
-    base = os.path.normpath(os.path.join(os.path.dirname(src), spec))
+def js_file(base):
     candidates = [base] + [base + e for e in JS_EXT] + [base + "/index" + e for e in JS_EXT]
     for c in candidates:
         if c in fileset:
             return c
     return None
+
+
+def resolve_js(src, spec):
+    if not spec.startswith("."):
+        return None
+    return js_file(os.path.normpath(os.path.join(os.path.dirname(src), spec)))
+
+
+def under(folder, path):
+    path = os.path.normpath(os.path.join(folder, path))
+    return "" if path == "." else path
+
+
+def read_jsonc(path):
+    keep = lambda m: m.group(1) or ""
+    text = JSONC_COMMA.sub(keep, JSONC_COMMENT.sub(keep, read(path).lstrip("\ufeff")))
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def ts_options(config, seen=()):
+    """Returns (baseUrl folder or None, (folder, paths) or None) for a tsconfig or jsconfig.
+    A config that sets neither takes them from the configs it extends, when those are files in the repo."""
+    data = read_jsonc(config)
+    here = os.path.dirname(config)
+    opts = data.get("compilerOptions")
+    opts = opts if isinstance(opts, dict) else {}
+    base = under(here, opts["baseUrl"]) if isinstance(opts.get("baseUrl"), str) else None
+    paths = (here, opts["paths"]) if isinstance(opts.get("paths"), dict) else None
+    parents = data.get("extends") or []
+    # With several parents the last one wins, so it is read first.
+    for parent in reversed([parents] if isinstance(parents, str) else parents):
+        if not isinstance(parent, str) or not parent.startswith("."):
+            continue  # a config from a package: not in the repo
+        parent = under(here, parent)
+        parent = next((c for c in (parent, parent + ".json") if c in fileset), None)
+        if not parent or parent == config or parent in seen:
+            continue
+        parent_base, parent_paths = ts_options(parent, seen + (config,))
+        base = parent_base if base is None else base
+        paths = paths or parent_paths
+    return base, paths
+
+
+def ts_aliases(config):
+    """Returns (baseUrl folder or None, rules). A rule is (prefix, suffix or None, target paths),
+    with the suffix None for a pattern that has no "*". The most specific pattern comes first."""
+    base, paths = ts_options(config)
+    rules = []
+    for pattern, targets in (paths[1] if paths else {}).items():
+        if not isinstance(targets, list):
+            continue
+        # Targets are relative to baseUrl, or to the config that lists them when there is none.
+        root = paths[0] if base is None else base
+        targets = [under(root, t) for t in targets if isinstance(t, str)]
+        prefix, star, suffix = pattern.partition("*")
+        rules.append((prefix, suffix if star else None, targets))
+    rules.sort(key=lambda r: (r[1] is not None, -len(r[0])))
+    return base, rules
+
+
+def resolve_alias(src, spec):
+    """Resolves a non-relative import through the "paths" and "baseUrl" of the configs above src.
+    Returns (file or None, whether the spec is an alias for code in this repo)."""
+    ours = False
+    d = os.path.dirname(src)
+    while True:
+        for base, rules in ts_configs.get(d, ()):
+            for prefix, suffix, targets in rules:
+                if suffix is None:
+                    if spec != prefix:
+                        continue
+                    star = ""
+                elif len(spec) >= len(prefix) + len(suffix) and spec.startswith(prefix) and spec.endswith(suffix):
+                    star = spec[len(prefix):len(spec) - len(suffix)]
+                else:
+                    continue
+                for t in targets:
+                    hit = js_file(t.replace("*", star, 1))
+                    if hit:
+                        return hit, True
+                    # "*" alone matches every package. Any other alias that points into the
+                    # repo names our own code, even when the file is generated and not tracked.
+                    if prefix and not t.startswith("..") and not NOISE.search(t + "/"):
+                        ours = True
+                break  # only the most specific pattern that matches is tried
+            if base is not None:
+                hit = js_file(under(base, spec))
+                if hit:
+                    return hit, True
+        if not d:
+            return None, ours
+        d = os.path.dirname(d)
 
 
 def resolve_py(src, module, names):
@@ -293,6 +393,13 @@ for f in files:
             crate_by_name[name.group(1).replace("-", "_")] = src_dir if src_dir in rs_dirs else root
 crate_srcs = set(crate_by_name.values())
 rs_root_parents = crate_srcs | {os.path.dirname(d) for d in crate_srcs} | {"", "src"}
+# Configs by folder, tsconfig.json first, so an import is looked up in the ones above its file.
+ts_configs = defaultdict(list)
+for f in sorted(files, key=lambda f: (os.path.basename(f) not in ("tsconfig.json", "jsconfig.json"), f)):
+    if TS_CONFIG.match(os.path.basename(f)):
+        base, rules = ts_aliases(f)
+        if rules or base is not None:
+            ts_configs[os.path.dirname(f)].append((base, rules))
 by_name = defaultdict(list)  # basename -> files, so an include is a dict lookup, not a scan of every file
 for f in files:
     by_name[os.path.basename(f)].append(f)
@@ -302,10 +409,12 @@ for src in sources:
     ext = os.path.splitext(src)[1]
     if ext in JS_EXT:
         for spec in JS_IMPORT.findall(text):
-            target = resolve_js(src, spec)
+            target, ours = resolve_js(src, spec), False
+            if not target and not spec.startswith("."):
+                target, ours = resolve_alias(src, spec)
             if target:
                 edges[src].add(target)
-            elif not spec.startswith("."):
+            elif not spec.startswith(".") and not ours:
                 parts = spec.split("/")
                 external[("/".join(parts[:2]) if spec.startswith("@") else parts[0])] += 1
     elif ext == ".py":
