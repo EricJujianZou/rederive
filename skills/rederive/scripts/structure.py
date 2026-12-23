@@ -57,6 +57,10 @@ def list_files():
     except (subprocess.CalledProcessError, FileNotFoundError):
         files = []
         for root, dirs, names in os.walk(repo):
+            # pyvenv.cfg marks a Python virtual environment, whatever its folder is called.
+            if root != repo and "pyvenv.cfg" in names:
+                dirs[:] = []
+                continue
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for n in names:
                 files.append(os.path.relpath(os.path.join(root, n), repo))
