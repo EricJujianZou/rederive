@@ -8,6 +8,7 @@ Covers JS/TS, Python, Go, Rust and C/C++. Output is capped so it fits in context
 """
 import json
 import os
+import posixpath  # repo paths use "/" on every platform, like git ls-files
 import re
 import subprocess
 import sys
@@ -89,7 +90,7 @@ if "go.mod" in fileset:
 def resolve_js(src, spec):
     if not spec.startswith("."):
         return None
-    base = os.path.normpath(os.path.join(os.path.dirname(src), spec))
+    base = posixpath.normpath(posixpath.join(os.path.dirname(src), spec))
     candidates = [base] + [base + e for e in JS_EXT] + [base + "/index" + e for e in JS_EXT]
     for c in candidates:
         if c in fileset:
@@ -104,15 +105,15 @@ def resolve_py(src, module, names):
         for _ in range(dots - 1):
             pkg = os.path.dirname(pkg)
         rest = module.lstrip(".")
-        base = os.path.join(pkg, *rest.split(".")) if rest else pkg
+        base = posixpath.join(pkg, *rest.split(".")) if rest else pkg
     else:
-        base = os.path.join(*module.split("."))
+        base = posixpath.join(*module.split("."))
     tries = [base + ".py", base + "/__init__.py"]
     names = [n.strip(" ()").split(" as ")[0].strip() for n in names.split(",")]
-    tries += [os.path.join(base, n) + ".py" for n in names if n not in ("", "*")]
+    tries += [posixpath.join(base, n) + ".py" for n in names if n not in ("", "*")]
     # Projects often keep packages under src/.
     tries += ["src/" + t for t in tries]
-    hits = [os.path.normpath(t) for t in tries if os.path.normpath(t) in fileset]
+    hits = [posixpath.normpath(t) for t in tries if posixpath.normpath(t) in fileset]
     # "from pkg import mod" points at mod, not at the package's __init__.
     specific = [h for h in hits if not h.endswith("__init__.py")]
     return specific or hits
@@ -153,7 +154,7 @@ def rs_is_root(path):
     if rs_root_dir(here):
         return True
     if stem == "build":
-        return os.path.join(here, "Cargo.toml") in fileset
+        return posixpath.join(here, "Cargo.toml") in fileset
     return stem in ("lib", "main") and (here in crate_srcs or here == "src" or rs_root_dir(os.path.dirname(here)))
 
 
@@ -163,7 +164,7 @@ def rs_crate_src(path):
     while d:
         if d in crate_srcs:
             return d
-        if rs_root_dir(os.path.dirname(d)) and os.path.join(d, "main.rs") in fileset:
+        if rs_root_dir(os.path.dirname(d)) and posixpath.join(d, "main.rs") in fileset:
             return d
         if d == here and rs_root_dir(d):
             return d
@@ -176,17 +177,17 @@ def rs_mod_dir(path):
     # and a crate root owns its own folder.
     stem = os.path.splitext(os.path.basename(path))[0]
     here = os.path.dirname(path)
-    return here if stem == "mod" or rs_is_root(path) else os.path.join(here, stem)
+    return here if stem == "mod" or rs_is_root(path) else posixpath.join(here, stem)
 
 
 def rs_module_file(d):
-    return next((c for c in (d + ".rs", os.path.join(d, "mod.rs")) if c in fileset), None)
+    return next((c for c in (d + ".rs", posixpath.join(d, "mod.rs")) if c in fileset), None)
 
 
 def rs_file(base, segs):
     # The longest prefix of the path that is a module file: crate::a::b::Item -> src/a/b.rs.
     for n in range(len(segs), 0, -1):
-        hit = rs_module_file(os.path.join(base, *segs[:n]))
+        hit = rs_module_file(posixpath.join(base, *segs[:n]))
         if hit:
             return hit
     return None
@@ -249,7 +250,7 @@ def resolve_rs(src, path, inline=0, local=()):
 def resolve_c(src, spec):
     # Without the build's include paths, try the including file's folder, then any file
     # whose path ends with the spec, closest folder first.
-    near = os.path.normpath(os.path.join(os.path.dirname(src), spec))
+    near = posixpath.normpath(posixpath.join(os.path.dirname(src), spec))
     if near in fileset:
         return near
     spec = re.sub(r"^(\.\.?/)+", "", spec)  # "../x/y.h" that missed above: match it as "x/y.h"
@@ -292,7 +293,7 @@ for f in files:
         name = pkg and RS_NAME.search(pkg.group(1))
         if name:
             root = os.path.dirname(f)
-            src_dir = os.path.join(root, "src")
+            src_dir = posixpath.join(root, "src")
             crate_by_name[name.group(1).replace("-", "_")] = src_dir if src_dir in rs_dirs else root
 crate_srcs = set(crate_by_name.values())
 rs_root_parents = crate_srcs | {os.path.dirname(d) for d in crate_srcs} | {"", "src"}
@@ -342,7 +343,7 @@ for src in sources:
     elif ext == ".rs":
         mods = list(RS_MOD.finditer(text))
         for m in mods:
-            hit = m.group(2) == ";" and rs_module_file(os.path.normpath(os.path.join(rs_mod_dir(src), m.group(1))))
+            hit = m.group(2) == ";" and rs_module_file(posixpath.normpath(posixpath.join(rs_mod_dir(src), m.group(1))))
             if hit:
                 edges[src].add(hit)
         spans = rs_inline_spans(text, [m for m in mods if m.group(2) == "{"])
